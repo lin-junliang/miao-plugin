@@ -6,7 +6,7 @@ import { ConsStat, AbyssPct } from './stat/AbyssStat.js'
 import { AbyssTeam } from './stat/AbyssTeam.js'
 import { AbyssSummary } from './stat/AbyssSummary.js'
 import { RoleCombatSummary } from './stat/RoleCombatSummary.js'
-import { TarotCard, TarotCardExchange, tarotCardExchangeReg } from './stat/TarotCard.js'
+import { TarotCard, TarotCardExchange, tarotCardReg, tarotCardExchangeReg } from './stat/TarotCard.js'
 import { HardChallengeSummary } from './stat/HardChallengeSummary.js'
 import { App } from '#miao'
 
@@ -42,7 +42,7 @@ app.reg({
     desc: '幻想真境剧诗'
   },
   TarotCard: {
-    rule: /^#*(喵喵)*(月谕|月喻|越狱|幻想|幻境|剧诗|幻想真境剧诗)(圣牌|卡片|卡牌|塔罗牌|card|tarot)(收藏|收集)?[ |0-9]*(数据)?$/,
+    rule: tarotCardReg,
     fn: TarotCard,
     desc: '「月谕圣牌」收藏'
   },

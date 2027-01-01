@@ -8,6 +8,8 @@ import { MysApi } from '#miao.models'
 import { rootPath } from '#miao.path'
 
 const iconCacheDir = path.join(rootPath, 'data', 'tarot-card', 'icons')
+const localIconDir = path.join(rootPath, 'data', 'tarot-card', 'named-icons')
+const localIconExts = ['.png', '.jpg', '.jpeg', '.webp']
 const iconDownloads = new Map()
 
 const CARD_COUNT = 22
@@ -16,6 +18,7 @@ const tarotCardCacheKey = (groupId) => `miao:tarot-card:exchange:v3:${groupId}`
 const legacyTarotCardCacheKey = (groupId) => `miao:role-card:exchange:v2:${groupId}`
 
 // 注意：miao-plugin 的 App 注册会把正则转成字符串，路由正则不能带 i 等 flags。
+export const tarotCardReg = /^#*(?:喵喵)*(?:(?:月谕|月喻)(?:圣牌|卡片|卡牌|塔罗牌|card|tarot)?|圣牌|(?:越狱|幻想|幻境|剧诗|幻想真境剧诗)(?:圣牌|卡片|卡牌|塔罗牌|card|tarot))(?:收藏|收集)?[ |0-9]*(?:数据)?$/
 export const tarotCardExchangeReg = /^#*(?:喵喵)?(?:(?:月谕|月喻|越狱|幻想|幻境|剧诗|幻想真境剧诗)(?:圣牌|卡片|卡牌|塔罗牌|card|tarot)?|圣牌)(?:交换|互换|换牌)(?:\s*(.*))?$/
 
 async function getTarotCardState (e) {
@@ -46,6 +49,17 @@ function getCardList (tarotCardState) {
 
 function getSenderName (e) {
   return lodash.truncate(e.sender?.card || e.sender?.nickname || e.nickname || `${e.user_id}`, { length: 12 })
+}
+
+function getAtTargetQq (e) {
+  if (!e.at || e.atBot) {
+    return ''
+  }
+  let qq = String(e.at)
+  if (!/^\d+$/.test(qq) || qq === String(e.user_id)) {
+    return ''
+  }
+  return qq
 }
 
 function isTarotCardEnabled () {
@@ -101,7 +115,7 @@ function matchCardName (name, keyword) {
 }
 
 function getExchangeCardName (e) {
-  let rawMsg = (e.original_msg || e.msg || '').trim()
+  let rawMsg = String(e.msg || e.original_msg || '').trim()
   let match = tarotCardExchangeReg.exec(rawMsg)
   return (match?.[1] || '').trim()
 }
@@ -136,6 +150,23 @@ function getIconCacheFile (url) {
   } catch (err) {}
   let hash = crypto.createHash('sha1').update(url).digest('hex')
   return path.join(iconCacheDir, `${hash}${ext}`)
+}
+
+async function findLocalCardIcon (name) {
+  let safeName = path.basename(String(name || '')).trim()
+  if (!safeName) {
+    return ''
+  }
+  for (let ext of localIconExts) {
+    let file = path.join(localIconDir, `${safeName}${ext}`)
+    try {
+      let stat = await fs.stat(file)
+      if (stat.isFile() && stat.size > 0) {
+        return pathToFileURL(file).href
+      }
+    } catch (err) {}
+  }
+  return ''
 }
 
 async function ensureLocalIcon (url) {
@@ -216,16 +247,17 @@ function buildChipCards (names, iconMap) {
   return names.map(name => cardView(name, iconMap[name]))
 }
 
-function buildSelfCards (selfList) {
+function buildSelfCards (selfList, iconMap = {}) {
   return selfList.map((card) => {
+    let icon = card.icon || iconMap[card.name] || ''
     if (card.owned) {
-      return cardView(card.name, card.icon, {
+      return cardView(card.name, icon, {
         badge: card.num > 1 ? card.num : 0,
         cls: card.num > 1 ? 'extra' : '',
         title: `${card.name} · ${card.num} 张`
       })
     }
-    return cardView(card.name, card.icon, {
+    return cardView(card.name, icon, {
       placeholder: true,
       title: `${card.name} · 未获得`
     })
@@ -353,10 +385,11 @@ function buildRankUser ({ qq, userData, selfList, iconMap, keyword }) {
   }
 }
 
-function buildRankList ({ cacheData, e, uid, selfList, iconMap, keyword }) {
+function buildRankList ({ cacheData, e, selfQq, uid, selfList, iconMap, keyword }) {
+  let excludeQq = String(selfQq || e.user_id)
   let users = []
   lodash.forEach(cacheData, (userData, qq) => {
-    if (`${qq}` === `${e.user_id}` || `${userData.uid}` === `${uid}` || !userData.tarot_card_state) {
+    if (`${qq}` === excludeQq || `${userData.uid}` === `${uid}` || !userData.tarot_card_state) {
       return
     }
     let user = buildRankUser({ qq, userData, selfList, iconMap, keyword })
@@ -372,12 +405,94 @@ function buildRankList ({ cacheData, e, uid, selfList, iconMap, keyword }) {
   ], ['asc', 'desc', 'desc']).slice(0, MAX_RANK_USERS)
 }
 
+async function renderExchangeView (e, {
+  viewQq,
+  viewName,
+  uid,
+  tarotCardState,
+  cacheData,
+  keyword = '',
+  viewingOther = false
+}) {
+  let selfList = getCardList(tarotCardState)
+  if (selfList.length === 0) {
+    e.reply('暂未获得「月谕圣牌」收藏数据...')
+    return true
+  }
+
+  let iconMap = buildCardIconMap(tarotCardState, cacheData)
+  for (let card of selfList) {
+    if (!iconMap[card.name]) {
+      iconMap[card.name] = await findLocalCardIcon(card.name)
+    }
+  }
+  let localizedIcons = await localizeCardIcons({ selfList, iconMap })
+  selfList = localizedIcons.selfList
+  iconMap = localizedIcons.iconMap
+
+  let users = buildRankList({
+    cacheData,
+    e,
+    selfQq: viewQq,
+    uid,
+    selfList,
+    iconMap,
+    keyword
+  })
+
+  let ownedCount = selfList.filter(card => card.owned).length
+  let extraCount = selfList.reduce((sum, card) => sum + Math.max(card.num - 1, 0), 0)
+  let rankHint = ''
+  if (users.length > 0) {
+    rankHint = keyword
+      ? `卡名「${keyword}」 · 本群 ${users.length} 位可匹配 · 最多展示 ${MAX_RANK_USERS} 人`
+      : `本群 ${users.length} 位可匹配 · 最多展示 ${MAX_RANK_USERS} 人`
+  }
+
+  return await Common.render('stat/tarot-card-exchange', {
+    uid,
+    groupId: e.group_id,
+    cardName: keyword,
+    rankHint,
+    viewingOther,
+    self: {
+      qq: viewQq,
+      uid,
+      name: viewName,
+      isSelf: !viewingOther,
+      owned: ownedCount,
+      total: tarotCardState.total_num || CARD_COUNT,
+      extraCount,
+      cards: buildSelfCards(selfList, iconMap)
+    },
+    users
+  }, { e, scale: 1.1 })
+}
+
 export async function TarotCard (e) {
-  let rawMsg = e.original_msg || e.msg || ''
-  let isMatch = /^#(喵喵)(月谕|月喻|越狱|幻想|幻境|剧诗|幻想真境剧诗)(圣牌|卡片|卡牌|塔罗牌|card|tarot)(收藏|收集)?$/.test(rawMsg)
-  if (!isTarotCardEnabled() && !isMatch) {
+  let rawMsg = String(e.msg || e.original_msg || '')
+  if (!isTarotCardEnabled() && !tarotCardReg.test(rawMsg)) {
     return false
   }
+
+  let targetQq = getAtTargetQq(e)
+  if (targetQq) {
+    if (!e.group_id) {
+      e.reply('「月谕圣牌」仅支持在群聊中查询群友记录。')
+      return true
+    }
+    let groupCache = await getGroupTarotCardStates(e.group_id)
+    let targetData = groupCache[targetQq]
+    if (!targetData?.tarot_card_state) {
+      e.reply('未找到该群友的「月谕圣牌」记录，请提醒 TA 先在本群发送 #月谕圣牌。')
+      return true
+    }
+    return await Common.render('stat/tarot-card', {
+      tarot_card_state: targetData.tarot_card_state,
+      uid: targetData.uid
+    }, { e, scale: 1.2 })
+  }
+
   // 需要自身 ck 查询
   let tarotCardData = await getTarotCardState(e)
   // 取 ck 失败时底层（genshin getSelfUid）已回复「尚未绑定Cookie」，这里不再重复提示
@@ -406,6 +521,27 @@ export async function TarotCardExchange (e) {
     return false
   }
 
+  let keyword = getExchangeCardName(e)
+  let targetQq = getAtTargetQq(e)
+
+  if (targetQq) {
+    let targetCache = await getGroupTarotCardStates(e.group_id)
+    let targetData = targetCache[targetQq]
+    if (!targetData?.tarot_card_state) {
+      e.reply('未找到该群友的「月谕圣牌」记录，请提醒 TA 先在本群发送 #月谕圣牌 或 #圣牌交换。')
+      return true
+    }
+    return await renderExchangeView(e, {
+      viewQq: targetQq,
+      viewName: targetData.name || `QQ ${targetQq}`,
+      uid: targetData.uid,
+      tarotCardState: targetData.tarot_card_state,
+      cacheData: targetCache,
+      keyword,
+      viewingOther: true
+    })
+  }
+
   // 无论是否带卡名都需要查 ck 拿到自身收藏状态
   let tarotCardData = await getTarotCardState(e)
   // 同上，未绑定 ck 的提示由底层统一发出
@@ -420,51 +556,14 @@ export async function TarotCardExchange (e) {
   }
 
   await saveTarotCardState(e, uid, tarotCardState)
-
-  let selfList = getCardList(tarotCardState)
-  if (selfList.length === 0) {
-    e.reply('暂未获得「月谕圣牌」收藏数据...')
-    return true
-  }
-
   let cacheData = await getGroupTarotCardStates(e.group_id)
-  let keyword = getExchangeCardName(e)
-  let iconMap = buildCardIconMap(tarotCardState, cacheData)
-  let localizedIcons = await localizeCardIcons({ selfList, iconMap })
-  selfList = localizedIcons.selfList
-  iconMap = localizedIcons.iconMap
-  let users = buildRankList({
-    cacheData,
-    e,
+
+  return await renderExchangeView(e, {
+    viewQq: e.user_id,
+    viewName: getSenderName(e),
     uid,
-    selfList,
-    iconMap,
+    tarotCardState,
+    cacheData,
     keyword
   })
-
-  let ownedCount = selfList.filter(card => card.owned).length
-  let extraCount = selfList.reduce((sum, card) => sum + Math.max(card.num - 1, 0), 0)
-  let rankHint = ''
-  if (users.length > 0) {
-    rankHint = keyword
-      ? `卡名「${keyword}」 · 本群 ${users.length} 位可匹配 · 最多展示 ${MAX_RANK_USERS} 人`
-      : `本群 ${users.length} 位可匹配 · 最多展示 ${MAX_RANK_USERS} 人`
-  }
-
-  return await Common.render('stat/tarot-card-exchange', {
-    uid,
-    groupId: e.group_id,
-    cardName: keyword,
-    rankHint,
-    self: {
-      qq: e.user_id,
-      uid,
-      name: getSenderName(e),
-      owned: ownedCount,
-      total: tarotCardState.total_num || CARD_COUNT,
-      extraCount,
-      cards: buildSelfCards(selfList)
-    },
-    users
-  }, { e, scale: 1.1 })
 }
