@@ -146,10 +146,8 @@ export async function RoleCard (e) {
   }
   // 需要自身 ck 查询
   let roleCardData = await getRoleCardState(e)
+  // 取 ck 失败时底层（genshin getSelfUid）已回复「尚未绑定Cookie」，这里不再重复提示
   if (!roleCardData) {
-    if (isMatch) {
-      e.reply(`请绑定ck后再使用${e.original_msg || e.msg}`)
-    }
     return false
   }
   let { uid, tarotCardState: lvs } = roleCardData
@@ -176,8 +174,8 @@ export async function RoleCardExchange (e) {
 
   // 无论是否带卡名都需要查 ck 拿到自身缺的牌
   let roleCardData = await getRoleCardState(e)
+  // 同上，未绑定 ck 的提示由底层统一发出
   if (!roleCardData) {
-    e.reply(`请绑定ck后再使用${e.original_msg || e.msg}`)
     return true
   }
   let { uid, tarotCardState } = roleCardData
