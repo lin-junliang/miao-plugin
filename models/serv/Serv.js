@@ -192,7 +192,7 @@ const Serv = {
       if (ret === false) {
         return false
       }
-      return player._update?.length || 0
+      return player._update?.length || 1
     } catch (err) {
       logger.error(`[面板] ${player.uid}：${serv.name} 请求异常：${err?.message || err}`)
       req.failReason = 'error'
