@@ -3,11 +3,11 @@
 {{block 'css'}}
 <link rel="stylesheet" type="text/css" href="{{_res_path}}/stat/common.css?v=1.0"/>
 <link rel="stylesheet" type="text/css" href="{{_res_path}}/common/tpl.css?v=1.0"/>
-<link rel="stylesheet" type="text/css" href="{{_res_path}}/stat/role-card-exchange.css?v=2.0"/>
+<link rel="stylesheet" type="text/css" href="{{_res_path}}/stat/tarot-card-exchange.css?v=3.0"/>
 {{/block}}
 
 {{block 'main'}}
-<div class="role-exchange">
+<div class="tarot-exchange">
   <div class="head">
     <div>
       <h1>月谕圣牌交换{{if cardName}} · {{cardName}}{{/if}}</h1>
@@ -33,13 +33,15 @@
     <div class="strip">
       {{each self.cards card}}
       <div class="cell {{card.cls}}" title="{{card.title}}">
-        {{if card.placeholder || !card.icon}}
+        {{if card.placeholder}}
         <div class="locked-shape">
-          {{if frameIcon}}<img class="shape-img" src="{{frameIcon}}" alt="">{{/if}}
+          {{if card.icon}}<img class="locked-img" src="{{card.icon}}" alt="">{{else}}<span class="shape-empty"></span>{{/if}}
           <span class="q">?</span>
         </div>
-        {{else}}
+        {{else if card.icon}}
         <img class="card-img" src="{{card.icon}}" alt="{{card.name}}">
+        {{else}}
+        <div class="locked-shape"><span class="shape-empty"></span></div>
         {{/if}}
         {{if card.badge}}<span class="cnt">×{{card.badge}}</span>{{/if}}
       </div>
@@ -65,23 +67,28 @@
           <span class="nm">{{user.name}}</span>
           <span class="uid">UID {{user.uid}}</span>
           <span class="tag {{user.tierClass}}">{{user.tierText}}</span>
-          <span class="score">
-            {{if user.score}}可交换 <b>{{user.score}}</b>{{/if}}
-            {{if !user.score && user.potential}}持有互补 <b>{{user.potential}}</b>{{/if}}
-            {{if !user.score && !user.potential}}可送出{{/if}}
-          </span>
+          <div class="rank-stat">
+            <div class="owned-count">{{user.owned}} / {{user.total}}</div>
+            <div class="score">
+              {{if user.score}}可交换 <b>{{user.score}}</b>{{/if}}
+              {{if !user.score && user.potential}}持有互补 <b>{{user.potential}}</b>{{/if}}
+              {{if !user.score && !user.potential}}可送出{{/if}}
+            </div>
+          </div>
         </div>
 
         <div class="strip small">
           {{each user.cards card}}
           <div class="cell {{card.cls}}" title="{{card.title}}">
-            {{if card.placeholder || !card.icon}}
+            {{if card.placeholder}}
             <div class="locked-shape">
-              {{if frameIcon}}<img class="shape-img" src="{{frameIcon}}" alt="">{{/if}}
+              {{if card.icon}}<img class="locked-img" src="{{card.icon}}" alt="">{{else}}<span class="shape-empty"></span>{{/if}}
               <span class="q">?</span>
             </div>
-            {{else}}
+            {{else if card.icon}}
             <img class="card-img" src="{{card.icon}}" alt="{{card.name}}">
+            {{else}}
+            <div class="locked-shape"><span class="shape-empty"></span></div>
             {{/if}}
             {{if card.badge}}<span class="cnt">×{{card.badge}}</span>{{/if}}
           </div>
@@ -94,7 +101,7 @@
             <b>TA给你</b>
             {{each user.recv card}}
             <span class="chip-card">
-              {{if card.icon}}<img src="{{card.icon}}" alt="{{card.name}}">{{else}}<span class="locked-shape">{{if card.frameIcon}}<img class="shape-img" src="{{card.frameIcon}}" alt="">{{/if}}<span class="q">?</span></span>{{/if}}
+              {{if card.placeholder || !card.icon}}<span class="locked-shape">{{if card.icon}}<img class="locked-img" src="{{card.icon}}" alt="">{{else}}<span class="shape-empty"></span>{{/if}}<span class="q">?</span></span>{{else}}<img src="{{card.icon}}" alt="{{card.name}}">{{/if}}
               {{card.name}}
             </span>
             {{/each}}
@@ -106,7 +113,7 @@
             <b>TA持有你缺</b>
             {{each user.maybe card}}
             <span class="chip-card">
-              {{if card.icon}}<img src="{{card.icon}}" alt="{{card.name}}">{{else}}<span class="locked-shape">{{if card.frameIcon}}<img class="shape-img" src="{{card.frameIcon}}" alt="">{{/if}}<span class="q">?</span></span>{{/if}}
+              {{if card.placeholder || !card.icon}}<span class="locked-shape">{{if card.icon}}<img class="locked-img" src="{{card.icon}}" alt="">{{else}}<span class="shape-empty"></span>{{/if}}<span class="q">?</span></span>{{else}}<img src="{{card.icon}}" alt="{{card.name}}">{{/if}}
               {{card.name}}
             </span>
             {{/each}}
@@ -118,7 +125,7 @@
             <b>你给TA</b>
             {{each user.give card}}
             <span class="chip-card">
-              {{if card.icon}}<img src="{{card.icon}}" alt="{{card.name}}">{{else}}<span class="locked-shape">{{if card.frameIcon}}<img class="shape-img" src="{{card.frameIcon}}" alt="">{{/if}}<span class="q">?</span></span>{{/if}}
+              {{if card.placeholder || !card.icon}}<span class="locked-shape">{{if card.icon}}<img class="locked-img" src="{{card.icon}}" alt="">{{else}}<span class="shape-empty"></span>{{/if}}<span class="q">?</span></span>{{else}}<img src="{{card.icon}}" alt="{{card.name}}">{{/if}}
               {{card.name}}
             </span>
             {{/each}}

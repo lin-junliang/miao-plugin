@@ -28,7 +28,7 @@ export const cfgSchema = {
         def: false,
         miao: true
       },
-      roleCard: {
+      tarotCard: {
         title: '#月谕圣牌',
         key: '月谕圣牌收藏',
         def: false,
