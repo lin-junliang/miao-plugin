@@ -39,8 +39,18 @@ export default class ProfileReq extends Base {
     return false
   }
 
+  // 失败时调用：silentErr 为真表示还有候选服务可试，只记录原因不回复、不设CD
   err (msg = '', cd = 0) {
-    let serv = this.serv
+    this.failReason = msg || 'error'
+    if (this.silentErr) {
+      return false
+    }
+    return this.emitErr(msg, cd)
+  }
+
+  // 真正发出失败提示
+  emitErr (msg = '', cd = 0) {
+    let serv = this.serv || {}
     let extra = serv.name ? `当前面板服务${serv.name}，` : ''
     const msgs = {
       error: `UID${this.uid}更新面板失败，${extra}\n可能是面板服务维护中，请稍后重试...\n或尝试使用【${this.game === 'gs' ? '#' : '*'}米游社更新面板】`,
