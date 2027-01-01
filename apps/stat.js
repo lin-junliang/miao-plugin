@@ -6,7 +6,7 @@ import { ConsStat, AbyssPct } from './stat/AbyssStat.js'
 import { AbyssTeam } from './stat/AbyssTeam.js'
 import { AbyssSummary } from './stat/AbyssSummary.js'
 import { RoleCombatSummary } from './stat/RoleCombatSummary.js'
-import { RoleCard, RoleCardExchange } from './stat/RoleCard.js'
+import { RoleCard, RoleCardExchange, roleCardExchangeReg } from './stat/RoleCard.js'
 import { HardChallengeSummary } from './stat/HardChallengeSummary.js'
 import { App } from '#miao'
 
@@ -47,9 +47,9 @@ app.reg({
     desc: '「月谕圣牌」收藏'
   },
   RoleCardExchange: {
-    rule: /^#*(喵喵)*(月谕|月喻|越狱|幻想|幻境|剧诗|幻想真境剧诗)(圣牌|卡片|卡牌|塔罗牌|card|tarot)(交换|互换|换牌)(\s*.+)?$/,
+    rule: roleCardExchangeReg,
     fn: RoleCardExchange,
-    desc: '「月谕圣牌」交换匹配（可带卡名查询）'
+    desc: '「月谕圣牌」交换匹配（#月谕交换 / #圣牌交换，可带卡名查询）'
   },
   HardChallengeSummary: {
     rule: /^#*(喵喵)*(本期|上期)?(幽境|危战|幽境危战)(单人|单挑|组队|多人|合作|最佳)?[ |0-9]*(数据)?$/,

@@ -3,80 +3,134 @@
 {{block 'css'}}
 <link rel="stylesheet" type="text/css" href="{{_res_path}}/stat/common.css?v=1.0"/>
 <link rel="stylesheet" type="text/css" href="{{_res_path}}/common/tpl.css?v=1.0"/>
-<link rel="stylesheet" type="text/css" href="{{_res_path}}/stat/role-card-exchange.css?v=1.0"/>
+<link rel="stylesheet" type="text/css" href="{{_res_path}}/stat/role-card-exchange.css?v=2.0"/>
 {{/block}}
 
 {{block 'main'}}
-<div class="head-box type">
-  <div class="title">#月谕圣牌交换{{if cardName}} · {{cardName}}{{/if}}</div>
-  <div class="uid">UID:{{uid}}</div>
-</div>
-<div class="info_box">
-  <div class="exchange-summary">
-    <strong>本群找到 {{matches.length}} 位可交换群友</strong>
-    <span>群号 {{groupId}}</span>
+<div class="role-exchange">
+  <div class="head">
+    <div>
+      <h1>月谕圣牌交换{{if cardName}} · {{cardName}}{{/if}}</h1>
+      <div class="sub">{{if users.length}}本群已记录圣牌收藏的群友 · 按可交换程度排序{{else}}我的月谕圣牌收藏状态{{/if}}</div>
+    </div>
+    <div class="uid">UID {{uid}}</div>
   </div>
-</div>
 
-<div class="cont">
-  <div class="cont-body">
-    {{each matches item idx}}
-    <div class="exchange-user">
-      <div class="user-title">
-        <div class="rank">{{idx + 1}}</div>
-        <div class="user-info">
-          <strong>{{item.name}}</strong>
-          <span>QQ {{item.qq}}<i></i>UID {{item.uid}}</span>
-        </div>
-        <div class="match-count">可互换 <strong>{{item.score}}</strong> 种</div>
+  <div class="panel">
+    <div class="self-top">
+      <div class="avatar">
+        <img src="https://q1.qlogo.cn/g?b=qq&nk={{self.qq}}&s=100" alt="{{self.name}}">
       </div>
-      <div class="trade-lane receive">
-        <div class="trade-direction">
-          <strong>TA 给你</strong>
-          <span>你缺少的牌</span>
-        </div>
-        <div class="trade-cards">
-          <div class="card-list">
-            {{each item.otherCanGive card}}
-            <div class="trade-card">
-              <div class="card-image-container">
-                {{if card.icon}}
-                <div class="card-image" style="background-image:url({{card.icon}})"></div>
-                {{else}}
-                <div class="card-image empty-image"><strong>?</strong></div>
-                {{/if}}
-              </div>
-              <div class="card-info">{{card.name}} x {{card.num}}</div>
-            </div>
-            {{/each}}
-          </div>
-        </div>
+      <div class="self-name">
+        <div class="n">{{self.name}} <span class="badge-me">我</span></div>
+        <div class="u">QQ {{self.qq}} · UID {{self.uid}}</div>
       </div>
-      <div class="trade-lane provide">
-        <div class="trade-direction">
-          <strong>你给 TA</strong>
-          <span>对方缺少的牌</span>
+      <div class="self-stat">
+        <div class="big">{{self.owned}} / {{self.total}}</div>
+        <div class="tip">重复可交换 {{self.extraCount}} 张</div>
+      </div>
+    </div>
+    <div class="strip">
+      {{each self.cards card}}
+      <div class="cell {{card.cls}}" title="{{card.title}}">
+        {{if card.placeholder || !card.icon}}
+        <div class="locked-shape">
+          {{if frameIcon}}<img class="shape-img" src="{{frameIcon}}" alt="">{{/if}}
+          <span class="q">?</span>
         </div>
-        <div class="trade-cards">
-          <div class="card-list">
-            {{each item.selfCanGive card}}
-            <div class="trade-card">
-              <div class="card-image-container">
-                {{if card.icon}}
-                <div class="card-image" style="background-image:url({{card.icon}})"></div>
-                {{else}}
-                <div class="card-image empty-image"><strong>?</strong></div>
-                {{/if}}
-              </div>
-              <div class="card-info">{{card.name}} x {{card.num}}</div>
-            </div>
-            {{/each}}
+        {{else}}
+        <img class="card-img" src="{{card.icon}}" alt="{{card.name}}">
+        {{/if}}
+        {{if card.badge}}<span class="cnt">×{{card.badge}}</span>{{/if}}
+      </div>
+      {{/each}}
+    </div>
+  </div>
+
+  {{if users.length}}
+  <div class="list-title">
+    <h2>群友匹配排行</h2>
+    <span>{{rankHint}}</span>
+  </div>
+
+  <div class="rank-list">
+    {{each users user idx}}
+    <div class="rank-row {{user.tierClass}}">
+      <div class="rank-no"><div class="n">{{idx + 1}}</div></div>
+      <div class="rank-main">
+        <div class="rank-line1">
+          <div class="avatar">
+            <img src="https://q1.qlogo.cn/g?b=qq&nk={{user.qq}}&s=100" alt="{{user.name}}">
           </div>
+          <span class="nm">{{user.name}}</span>
+          <span class="uid">UID {{user.uid}}</span>
+          <span class="tag {{user.tierClass}}">{{user.tierText}}</span>
+          <span class="score">
+            {{if user.score}}可交换 <b>{{user.score}}</b>{{/if}}
+            {{if !user.score && user.potential}}持有互补 <b>{{user.potential}}</b>{{/if}}
+            {{if !user.score && !user.potential}}可送出{{/if}}
+          </span>
+        </div>
+
+        <div class="strip small">
+          {{each user.cards card}}
+          <div class="cell {{card.cls}}" title="{{card.title}}">
+            {{if card.placeholder || !card.icon}}
+            <div class="locked-shape">
+              {{if frameIcon}}<img class="shape-img" src="{{frameIcon}}" alt="">{{/if}}
+              <span class="q">?</span>
+            </div>
+            {{else}}
+            <img class="card-img" src="{{card.icon}}" alt="{{card.name}}">
+            {{/if}}
+            {{if card.badge}}<span class="cnt">×{{card.badge}}</span>{{/if}}
+          </div>
+          {{/each}}
+        </div>
+
+        <div class="chips">
+          {{if user.recv.length}}
+          <span class="lane recv">
+            <b>TA给你</b>
+            {{each user.recv card}}
+            <span class="chip-card">
+              {{if card.icon}}<img src="{{card.icon}}" alt="{{card.name}}">{{else}}<span class="locked-shape">{{if card.frameIcon}}<img class="shape-img" src="{{card.frameIcon}}" alt="">{{/if}}<span class="q">?</span></span>{{/if}}
+              {{card.name}}
+            </span>
+            {{/each}}
+          </span>
+          {{/if}}
+
+          {{if user.maybe.length}}
+          <span class="lane maybe">
+            <b>TA持有你缺</b>
+            {{each user.maybe card}}
+            <span class="chip-card">
+              {{if card.icon}}<img src="{{card.icon}}" alt="{{card.name}}">{{else}}<span class="locked-shape">{{if card.frameIcon}}<img class="shape-img" src="{{card.frameIcon}}" alt="">{{/if}}<span class="q">?</span></span>{{/if}}
+              {{card.name}}
+            </span>
+            {{/each}}
+          </span>
+          {{/if}}
+
+          {{if user.give.length}}
+          <span class="lane give">
+            <b>你给TA</b>
+            {{each user.give card}}
+            <span class="chip-card">
+              {{if card.icon}}<img src="{{card.icon}}" alt="{{card.name}}">{{else}}<span class="locked-shape">{{if card.frameIcon}}<img class="shape-img" src="{{card.frameIcon}}" alt="">{{/if}}<span class="q">?</span></span>{{/if}}
+              {{card.name}}
+            </span>
+            {{/each}}
+          </span>
+          {{/if}}
         </div>
       </div>
     </div>
     {{/each}}
   </div>
+
+  <div class="foot">仅匹配本群成员，请双方确认数量后在游戏内交换。</div>
+  {{/if}}
 </div>
-<div class="copyright">仅匹配本群近 30 天查询过 #月谕圣牌 的用户，请双方确认交换数量。</div>
 {{/block}}

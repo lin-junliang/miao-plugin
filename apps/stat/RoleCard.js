@@ -2,9 +2,12 @@ import lodash from 'lodash'
 import { Cfg, Common, Data } from '#miao'
 import { MysApi } from '#miao.models'
 
+const CARD_COUNT = 22
+const MAX_RANK_USERS = 14
 const roleCardCacheKey = (groupId) => `miao:role-card:exchange:v2:${groupId}`
-const roleCardCacheEx = 3600 * 24 * 30
-const roleCardCacheMaxAge = roleCardCacheEx * 1000
+
+// 注意：miao-plugin 的 App 注册会把正则转成字符串，路由正则不能带 i 等 flags。
+export const roleCardExchangeReg = /^#*(?:喵喵)?(?:(?:月谕|月喻|越狱|幻想|幻境|剧诗|幻想真境剧诗)(?:圣牌|卡片|卡牌|塔罗牌|card|tarot)?|圣牌)(?:交换|互换|换牌)(?:\s*(.*))?$/
 
 async function getRoleCardState (e) {
   let mys = await MysApi.init(e, 'cookie')
@@ -20,44 +23,16 @@ async function getRoleCardState (e) {
   return { uid, tarotCardState }
 }
 
-function getCardMap (tarotCardState) {
-  let ret = {}
-  lodash.forEach(tarotCardState?.list || [], (card) => {
-    if (!card?.name) {
-      return
+function getCardList (tarotCardState) {
+  return lodash.map(tarotCardState?.list || [], (card) => {
+    let num = Math.max(0, Number(card?.unlock_num || 0))
+    return {
+      name: card?.name || '',
+      icon: card?.icon || '',
+      num,
+      owned: !!card?.is_unlock && num > 0
     }
-    ret[card.name] = {
-      name: card.name,
-      icon: card.icon,
-      unlockNum: Number(card.unlock_num || 0),
-      isUnlock: !!card.is_unlock
-    }
-  })
-  return ret
-}
-
-function getExtraCards (tarotCardState) {
-  let ret = {}
-  lodash.forEach(getCardMap(tarotCardState), (card, name) => {
-    if (card.isUnlock && card.unlockNum > 1) {
-      ret[name] = {
-        name,
-        num: card.unlockNum - 1,
-        icon: card.icon
-      }
-    }
-  })
-  return ret
-}
-
-function getNeedCards (tarotCardState) {
-  let ret = {}
-  lodash.forEach(getCardMap(tarotCardState), (card, name) => {
-    if (!card.isUnlock || card.unlockNum <= 0) {
-      ret[name] = true
-    }
-  })
-  return ret
+  }).filter(card => card.name)
 }
 
 function getSenderName (e) {
@@ -77,7 +52,8 @@ async function saveRoleCardState (e, uid, tarotCardState) {
     tarot_card_state: tarotCardState
   }
   await redis.hSet(cacheKey, `${e.user_id}`, JSON.stringify(userData))
-  await redis.expire(cacheKey, roleCardCacheEx)
+  // 群收藏长期保留；persist 用于清除旧版本写入的 30 天 TTL。
+  await redis.persist(cacheKey)
 }
 
 async function getGroupRoleCardStates (groupId) {
@@ -93,15 +69,6 @@ async function getGroupRoleCardStates (groupId) {
   return ret
 }
 
-function getMatchedCards (source = {}, target = {}, tarotCardState) {
-  let cardMap = getCardMap(tarotCardState)
-  return lodash.map(lodash.keys(lodash.pick(source, lodash.keys(target))), (name) => ({
-    name,
-    icon: cardMap[name]?.icon,
-    num: source[name]?.num || 1
-  }))
-}
-
 function matchCardName (name, keyword) {
   if (!name || !keyword) {
     return false
@@ -111,31 +78,201 @@ function matchCardName (name, keyword) {
 
 function getExchangeCardName (e) {
   let rawMsg = (e.original_msg || e.msg || '').trim()
-  let match = /^#*(喵喵)*(月谕|月喻|越狱|幻想|幻境|剧诗|幻想真境剧诗)(圣牌|卡片|卡牌|塔罗牌|card|tarot)(交换|互换|换牌)(\s*.+)?$/.exec(rawMsg)
-  if (!match) {
-    return ''
-  }
-  return (match[5] || '').trim()
+  let match = roleCardExchangeReg.exec(rawMsg)
+  return (match?.[1] || '').trim()
 }
 
 function buildCardIconMap (selfState, cacheData) {
   let map = {}
-  lodash.forEach(getCardMap(selfState), (card, name) => {
+  lodash.forEach(getCardList(selfState), (card) => {
     if (card.icon) {
-      map[name] = card.icon
+      map[card.name] = card.icon
     }
   })
   lodash.forEach(cacheData, (userData) => {
     if (!userData.tarot_card_state) {
       return
     }
-    lodash.forEach(getCardMap(userData.tarot_card_state), (card, name) => {
-      if (!map[name] && card.icon) {
-        map[name] = card.icon
+    lodash.forEach(getCardList(userData.tarot_card_state), (card) => {
+      if (card.icon && !map[card.name]) {
+        map[card.name] = card.icon
       }
     })
   })
   return map
+}
+
+function getFrameIcon (selfList, iconMap) {
+  return lodash.find(selfList, card => card.icon)?.icon ||
+    lodash.find(iconMap, icon => !!icon) || ''
+}
+
+function cardView (name, icon, frameIcon, options = {}) {
+  return {
+    name,
+    icon: icon || '',
+    frameIcon: frameIcon || '',
+    cls: options.cls || '',
+    badge: options.badge || 0,
+    placeholder: !!options.placeholder,
+    title: options.title || name
+  }
+}
+
+function buildChipCards (names, iconMap, frameIcon) {
+  return names.map(name => cardView(name, iconMap[name], frameIcon))
+}
+
+function buildSelfCards (selfList, frameIcon) {
+  return selfList.map((card) => {
+    if (card.owned) {
+      return cardView(card.name, card.icon, frameIcon, {
+        badge: card.num > 1 ? card.num : 0,
+        cls: card.num > 1 ? 'extra' : '',
+        title: `${card.name} · ${card.num} 张`
+      })
+    }
+    return cardView(card.name, '', frameIcon, {
+      placeholder: true,
+      title: `${card.name} · 未获得`
+    })
+  })
+}
+
+function buildRankCards (selfList, otherMap, iconMap, frameIcon, laneSets) {
+  return selfList.map((selfCard) => {
+    let name = selfCard.name
+    let otherCard = otherMap[name]
+    let otherOwned = !!otherCard?.owned
+    let icon = otherCard?.icon || iconMap[name] || ''
+
+    if (!otherOwned) {
+      return cardView(name, icon, frameIcon, {
+        placeholder: true,
+        cls: laneSets.give.has(name) ? 'give' : '',
+        title: laneSets.give.has(name) ? `${name} · 你可送出` : `${name} · TA 未获得`
+      })
+    }
+
+    if (!selfCard.owned) {
+      if (otherCard.num > 1) {
+        return cardView(name, icon, frameIcon, {
+          badge: otherCard.num,
+          cls: 'recv',
+          title: `${name} · TA 有 ${otherCard.num} 张`
+        })
+      }
+      return cardView(name, icon, frameIcon, {
+        cls: 'maybe',
+        title: `${name} · TA 持有你缺少的牌`
+      })
+    }
+
+    if (otherCard.num > 1) {
+      return cardView(name, icon, frameIcon, {
+        badge: otherCard.num,
+        cls: 'extra',
+        title: `${name} · TA 有 ${otherCard.num} 张`
+      })
+    }
+
+    return cardView(name, icon, frameIcon, { title: name })
+  })
+}
+
+function getTier (give, recv, maybe) {
+  if (give.length && recv.length) {
+    return 1
+  }
+  if (give.length && maybe.length) {
+    return 2
+  }
+  if (recv.length || maybe.length) {
+    return 3
+  }
+  if (give.length) {
+    return 4
+  }
+  return 0
+}
+
+function buildRankUser ({ qq, userData, selfList, iconMap, frameIcon, keyword }) {
+  let otherList = getCardList(userData.tarot_card_state)
+  let otherMap = lodash.keyBy(otherList, 'name')
+  let giveNames = []
+  let recvNames = []
+  let maybeNames = []
+
+  lodash.forEach(selfList, (selfCard) => {
+    let name = selfCard.name
+    let otherCard = otherMap[name]
+
+    if (!otherCard?.owned) {
+      let canGive = keyword ? matchCardName(name, keyword) : selfCard.num > 1
+      if (canGive) {
+        giveNames.push(name)
+      }
+      return
+    }
+
+    if (!selfCard.owned) {
+      if (otherCard.num > 1) {
+        recvNames.push(name)
+      } else {
+        maybeNames.push(name)
+      }
+    }
+  })
+
+  let tier = getTier(giveNames, recvNames, maybeNames)
+  if (!tier) {
+    return null
+  }
+
+  let laneSets = {
+    give: new Set(giveNames),
+    recv: new Set(recvNames),
+    maybe: new Set(maybeNames)
+  }
+
+  return {
+    qq,
+    uid: userData.uid || '',
+    name: userData.name || qq,
+    tier,
+    tierClass: `t${tier}`,
+    tierText: {
+      1: '双向互换',
+      2: '可换我缺',
+      3: 'TA可给我',
+      4: '仅可送出'
+    }[tier],
+    score: giveNames.length + recvNames.length,
+    potential: maybeNames.length,
+    cards: buildRankCards(selfList, otherMap, iconMap, frameIcon, laneSets),
+    give: buildChipCards(giveNames, iconMap, frameIcon),
+    recv: buildChipCards(recvNames, iconMap, frameIcon),
+    maybe: buildChipCards(maybeNames, iconMap, frameIcon)
+  }
+}
+
+function buildRankList ({ cacheData, e, uid, selfList, iconMap, frameIcon, keyword }) {
+  let users = []
+  lodash.forEach(cacheData, (userData, qq) => {
+    if (`${qq}` === `${e.user_id}` || `${userData.uid}` === `${uid}` || !userData.tarot_card_state) {
+      return
+    }
+    let user = buildRankUser({ qq, userData, selfList, iconMap, frameIcon, keyword })
+    if (user) {
+      users.push(user)
+    }
+  })
+
+  return lodash.orderBy(users, [
+    'tier',
+    user => user.score + user.potential,
+    'score'
+  ], ['asc', 'desc', 'desc']).slice(0, MAX_RANK_USERS)
 }
 
 export async function RoleCard (e) {
@@ -172,125 +309,65 @@ export async function RoleCardExchange (e) {
     return false
   }
 
-  // 无论是否带卡名都需要查 ck 拿到自身缺的牌
+  // 无论是否带卡名都需要查 ck 拿到自身收藏状态
   let roleCardData = await getRoleCardState(e)
   // 同上，未绑定 ck 的提示由底层统一发出
   if (!roleCardData) {
     return true
   }
+
   let { uid, tarotCardState } = roleCardData
   if (!tarotCardState) {
     e.reply('暂未获得「月谕圣牌」收藏数据...')
     return true
   }
+
   await saveRoleCardState(e, uid, tarotCardState)
 
-  let selfExtra = getExtraCards(tarotCardState)
-  let selfNeed = getNeedCards(tarotCardState)
+  let selfList = getCardList(tarotCardState)
+  if (selfList.length === 0) {
+    e.reply('暂未获得「月谕圣牌」收藏数据...')
+    return true
+  }
+
   let cacheData = await getGroupRoleCardStates(e.group_id)
-  let cardName = getExchangeCardName(e)
-
-  if (cardName) {
-    // ── 带卡名：自己声明提供「卡名」给别人，不检查自己是否真的多余
-    if (lodash.isEmpty(selfNeed)) {
-      e.reply('你的「月谕圣牌」已全部收集，无需交换。')
-      return true
-    }
-
-    let iconMap = buildCardIconMap(tarotCardState, cacheData)
-    let matches = []
-
-    lodash.forEach(cacheData, (userData, qq) => {
-      let isExpired = !userData.time || Date.now() - userData.time > roleCardCacheMaxAge
-      if (isExpired || `${qq}` === `${e.user_id}` || `${userData.uid}` === `${uid}` || !userData.tarot_card_state) {
-        return
-      }
-      let otherExtra = getExtraCards(userData.tarot_card_state)
-      let otherNeed = getNeedCards(userData.tarot_card_state)
-
-      // 对方缺的、且与卡名匹配的牌 → 我方能给出去的
-      let selfCanGiveNames = lodash.filter(lodash.keys(otherNeed), (name) => matchCardName(name, cardName))
-      if (selfCanGiveNames.length === 0) {
-        return
-      }
-      let selfCanGive = lodash.map(selfCanGiveNames, (name) => ({
-        name,
-        icon: iconMap[name],
-        num: 1
-      }))
-
-      // 对方多余且我缺的牌 → 对方能给我的
-      let otherCanGive = getMatchedCards(otherExtra, selfNeed, userData.tarot_card_state)
-      if (otherCanGive.length === 0) {
-        return
-      }
-
-      matches.push({
-        qq,
-        uid: userData.uid,
-        name: userData.name || qq,
-        otherCanGive,
-        selfCanGive,
-        score: otherCanGive.length + selfCanGive.length
-      })
-    })
-
-    matches = lodash.orderBy(matches, ['score'], ['desc']).slice(0, 8)
-    if (matches.length === 0) {
-      e.reply(`本群暂未找到缺「${cardName}」且有多余你可换卡牌的群友。\n提示：需要群友先查询过 #月谕圣牌，才会进入本群交换匹配范围。`)
-      return true
-    }
-
-    return await Common.render('stat/role-card-exchange', {
-      uid,
-      groupId: e.group_id,
-      cardName,
-      matches
-    }, { e, scale: 1.2 })
-  }
-
-  // ── 不带卡名：保持原交换匹配逻辑
-  if (lodash.isEmpty(selfNeed)) {
-    e.reply('你的「月谕圣牌」已全部收集，无需交换。')
-    return true
-  }
-  if (lodash.isEmpty(selfExtra)) {
-    e.reply('你当前没有可用于交换的重复「月谕圣牌」。')
-    return true
-  }
-
-  let matches = []
-  lodash.forEach(cacheData, (userData, qq) => {
-    let isExpired = !userData.time || Date.now() - userData.time > roleCardCacheMaxAge
-    if (isExpired || `${qq}` === `${e.user_id}` || `${userData.uid}` === `${uid}` || !userData.tarot_card_state) {
-      return
-    }
-    let otherExtra = getExtraCards(userData.tarot_card_state)
-    let otherNeed = getNeedCards(userData.tarot_card_state)
-    let otherCanGive = getMatchedCards(otherExtra, selfNeed, userData.tarot_card_state)
-    let selfCanGive = getMatchedCards(selfExtra, otherNeed, tarotCardState)
-    if (otherCanGive.length > 0 && selfCanGive.length > 0) {
-      matches.push({
-        qq,
-        uid: userData.uid,
-        name: userData.name || qq,
-        otherCanGive,
-        selfCanGive,
-        score: otherCanGive.length + selfCanGive.length
-      })
-    }
+  let keyword = getExchangeCardName(e)
+  let iconMap = buildCardIconMap(tarotCardState, cacheData)
+  let frameIcon = getFrameIcon(selfList, iconMap)
+  let users = buildRankList({
+    cacheData,
+    e,
+    uid,
+    selfList,
+    iconMap,
+    frameIcon,
+    keyword
   })
 
-  matches = lodash.orderBy(matches, ['score'], ['desc']).slice(0, 8)
-  if (matches.length === 0) {
-    e.reply('本群暂无可互相交换的「月谕圣牌」用户。\n提示：需要群友先查询过 #月谕圣牌，才会进入本群交换匹配范围。')
-    return true
+  let ownedCount = selfList.filter(card => card.owned).length
+  let extraCount = selfList.reduce((sum, card) => sum + Math.max(card.num - 1, 0), 0)
+  let rankHint = ''
+  if (users.length > 0) {
+    rankHint = keyword
+      ? `卡名「${keyword}」 · 本群 ${users.length} 位可匹配 · 最多展示 ${MAX_RANK_USERS} 人`
+      : `本群 ${users.length} 位可匹配 · 最多展示 ${MAX_RANK_USERS} 人`
   }
 
   return await Common.render('stat/role-card-exchange', {
     uid,
     groupId: e.group_id,
-    cardName: '',
-    matches
-  }, { e, scale: 1.2 })
+    cardName: keyword,
+    rankHint,
+    frameIcon,
+    self: {
+      qq: e.user_id,
+      uid,
+      name: getSenderName(e),
+      owned: ownedCount,
+      total: tarotCardState.total_num || CARD_COUNT,
+      extraCount,
+      cards: buildSelfCards(selfList, frameIcon)
+    },
+    users
+  }, { e, scale: 1.1 })
 }
