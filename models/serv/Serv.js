@@ -50,7 +50,8 @@ const stickyServ = {}
 
 const servs = {}
 
-const failKey = (game) => `miao:profile-allfail:${game}`
+// 全服务失败冷却按 游戏 + 服务器类型（0官服/1B服/2外服）独立计时，避免跨服连坐
+const failKey = (game, servType = 0) => `miao:profile-allfail:${game}:${servType}`
 
 const Serv = {
   // 该 uid 属于哪类服务器：0 官服 1 B服 2 外服
@@ -129,7 +130,7 @@ const Serv = {
     let isAuto = idx === '0' || idx === '1'
 
     // 全部服务近期都失败过：有 CK 直接走米游社兜底；未绑定 CK 仍继续尝试完整外部服务链
-    if (isAuto && (await redis.get(failKey(game)))) {
+    if (isAuto && (await redis.get(failKey(game, servType)))) {
       let ckMys = await Serv.getCkMys(e)
       if (ckMys) {
         logger.mark(`[面板] ${uid}：面板服务冷却中，改用米游社更新面板`)
@@ -161,7 +162,7 @@ const Serv = {
       if (ok !== false) {
         if (isAuto) {
           stickyServ[stickyKey] = key
-          await redis.del(failKey(game))
+          await redis.del(failKey(game, servType))
         }
         return ok || 0
       }
@@ -181,7 +182,7 @@ const Serv = {
     }
 
     // 自动模式全部失败：进入冷却，走兜底
-    await redis.set(failKey(game), '1', { EX: FAIL_CD })
+    await redis.set(failKey(game, servType), '1', { EX: FAIL_CD })
     return await Serv.fallbackMys(e, player, req)
   },
 
