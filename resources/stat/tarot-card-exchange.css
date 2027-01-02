@@ -219,12 +219,12 @@ body,
 
 .tarot-exchange .cell.recv .card-img,
 .tarot-exchange .cell.recv .locked-shape {
-  filter: drop-shadow(0 0 4px rgba(131, 213, 191, 0.9)) brightness(1.06);
+  filter: drop-shadow(0 0 5px rgba(131, 213, 191, 0.96)) brightness(1.07);
 }
 
 .tarot-exchange .cell.maybe .card-img,
 .tarot-exchange .cell.maybe .locked-shape {
-  filter: drop-shadow(0 0 4px rgba(138, 180, 248, 0.78)) brightness(1.04);
+  filter: none;
 }
 
 .tarot-exchange .cell .cnt {
@@ -261,6 +261,17 @@ body,
 .tarot-exchange .list-title span {
   font-size: 14px;
   color: #9c93b4;
+}
+
+.tarot-exchange .empty-match {
+  margin-top: 14px;
+  padding: 26px 20px;
+  border: 1px dashed rgba(216, 193, 143, 0.28);
+  border-radius: 16px;
+  text-align: center;
+  color: #b3a9cc;
+  font-size: 15px;
+  background: rgba(255, 255, 255, 0.025);
 }
 
 .tarot-exchange .rank-row {

@@ -3,7 +3,7 @@
 {{block 'css'}}
 <link rel="stylesheet" type="text/css" href="{{_res_path}}/stat/common.css?v=1.0"/>
 <link rel="stylesheet" type="text/css" href="{{_res_path}}/common/tpl.css?v=1.0"/>
-<link rel="stylesheet" type="text/css" href="{{_res_path}}/stat/tarot-card-exchange.css?v=3.1"/>
+<link rel="stylesheet" type="text/css" href="{{_res_path}}/stat/tarot-card-exchange.css?v=3.6"/>
 {{/block}}
 
 {{block 'main'}}
@@ -18,7 +18,7 @@
   <div class="head">
     <div>
       <h1>月谕圣牌交换{{if cardName}} · {{cardName}}{{/if}}</h1>
-      <div class="sub">{{if users.length}}本群已记录圣牌收藏的群友 · 按可交换程度排序{{else if viewingOther}}TA的月谕圣牌收藏状态{{else}}我的月谕圣牌收藏状态{{/if}}</div>
+      <div class="sub">{{if focusName}}双人交换匹配{{else if users.length}}本群已记录圣牌收藏的群友 · 按可交换程度排序{{else}}月谕圣牌收藏状态{{/if}}</div>
     </div>
     <div class="uid">UID {{uid}}</div>
   </div>
@@ -29,7 +29,7 @@
         <img src="https://q1.qlogo.cn/g?b=qq&nk={{self.qq}}&s=100" alt="{{self.name}}">
       </div>
       <div class="self-name">
-        <div class="n">{{self.name}} <span class="badge-me">{{if self.isSelf}}我{{else}}TA{{/if}}</span></div>
+        <div class="n">{{self.name}}</div>
         <div class="u">QQ {{self.qq}} · UID {{self.uid}}</div>
       </div>
       <div class="self-stat">
@@ -57,12 +57,13 @@
     </div>
   </div>
 
-  {{if users.length}}
+  {{if users.length || focusName}}
   <div class="list-title">
-    <h2>群友匹配排行</h2>
+    <h2>{{if focusName}}与 {{focusName}} 的交换匹配{{else}}群友匹配排行{{/if}}</h2>
     <span>{{rankHint}}</span>
   </div>
 
+  {{if users.length}}
   <div class="rank-list">
     {{each users user idx}}
     <div class="rank-row {{user.tierClass}}">
@@ -107,7 +108,7 @@
         <div class="chips">
           {{if user.recv.length}}
           <span class="lane recv">
-            <b>{{if viewingOther}}对方给TA{{else}}TA给你{{/if}}</b>
+            <b>换入</b>
             {{each user.recv card}}
             <span class="chip-card">
               {{if card.placeholder}}<span class="locked-shape">{{if card.icon}}<img class="locked-img" src="{{card.icon}}" alt="">{{else}}<span class="shape-empty"><span class="q">?</span></span>{{/if}}</span>{{else if card.icon}}<img src="{{card.icon}}" alt="{{card.name}}">{{/if}}
@@ -119,7 +120,7 @@
 
           {{if user.maybe.length}}
           <span class="lane maybe">
-            <b>{{if viewingOther}}对方持有TA缺{{else}}TA持有你缺{{/if}}</b>
+            <b>互补</b>
             {{each user.maybe card}}
             <span class="chip-card">
               {{if card.placeholder}}<span class="locked-shape">{{if card.icon}}<img class="locked-img" src="{{card.icon}}" alt="">{{else}}<span class="shape-empty"><span class="q">?</span></span>{{/if}}</span>{{else if card.icon}}<img src="{{card.icon}}" alt="{{card.name}}">{{/if}}
@@ -131,7 +132,7 @@
 
           {{if user.give.length}}
           <span class="lane give">
-            <b>{{if viewingOther}}TA给对方{{else}}你给TA{{/if}}</b>
+            <b>换出</b>
             {{each user.give card}}
             <span class="chip-card">
               {{if card.placeholder}}<span class="locked-shape">{{if card.icon}}<img class="locked-img" src="{{card.icon}}" alt="">{{else}}<span class="shape-empty"><span class="q">?</span></span>{{/if}}</span>{{else if card.icon}}<img src="{{card.icon}}" alt="{{card.name}}">{{/if}}
@@ -145,6 +146,9 @@
     </div>
     {{/each}}
   </div>
+  {{else}}
+  <div class="empty-match">与 {{focusName}} 暂无可交换的重复牌或互补缺牌。</div>
+  {{/if}}
 
   <div class="foot">仅匹配本群成员，请双方确认数量后在游戏内交换。</div>
   {{/if}}

@@ -275,7 +275,7 @@ function buildRankCards (selfList, otherMap, iconMap, laneSets) {
       return cardView(name, icon, {
         placeholder: true,
         cls: laneSets.give.has(name) ? 'give' : '',
-        title: laneSets.give.has(name) ? `${name} · 你可送出` : `${name} · TA 未获得`
+        title: laneSets.give.has(name) ? `${name} · 可换出` : `${name} · 未获得`
       })
     }
 
@@ -284,12 +284,12 @@ function buildRankCards (selfList, otherMap, iconMap, laneSets) {
         return cardView(name, icon, {
           badge: otherCard.num,
           cls: 'recv',
-          title: `${name} · TA 有 ${otherCard.num} 张`
+          title: `${name} · 可换入 · 持有 ${otherCard.num} 张`
         })
       }
       return cardView(name, icon, {
         cls: 'maybe',
-        title: `${name} · TA 持有你缺少的牌`
+        title: `${name} · 互补可能`
       })
     }
 
@@ -297,7 +297,7 @@ function buildRankCards (selfList, otherMap, iconMap, laneSets) {
       return cardView(name, icon, {
         badge: otherCard.num,
         cls: 'extra',
-        title: `${name} · TA 有 ${otherCard.num} 张`
+        title: `${name} · 持有 ${otherCard.num} 张`
       })
     }
 
@@ -361,6 +361,14 @@ function buildRankUser ({ qq, userData, selfList, iconMap, keyword }) {
     recv: new Set(recvNames),
     maybe: new Set(maybeNames)
   }
+  let tierText = {
+    1: '双向互换',
+    2: '互补可能',
+    4: '可换出'
+  }[tier]
+  if (tier === 3) {
+    tierText = recvNames.length ? '可换入' : '互补可能'
+  }
 
   return {
     qq,
@@ -370,12 +378,7 @@ function buildRankUser ({ qq, userData, selfList, iconMap, keyword }) {
     total: totalCount,
     tier,
     tierClass: `t${tier}`,
-    tierText: {
-      1: '双向互换',
-      2: '可换我缺',
-      3: 'TA可给我',
-      4: '仅可送出'
-    }[tier],
+    tierText,
     score: giveNames.length + recvNames.length,
     potential: maybeNames.length,
     cards: buildRankCards(selfList, otherMap, iconMap, laneSets),
@@ -385,10 +388,14 @@ function buildRankUser ({ qq, userData, selfList, iconMap, keyword }) {
   }
 }
 
-function buildRankList ({ cacheData, e, selfQq, uid, selfList, iconMap, keyword }) {
+function buildRankList ({ cacheData, e, selfQq, uid, selfList, iconMap, keyword, onlyQq = '' }) {
   let excludeQq = String(selfQq || e.user_id)
+  let focusQq = onlyQq ? String(onlyQq) : ''
   let users = []
   lodash.forEach(cacheData, (userData, qq) => {
+    if (focusQq && `${qq}` !== focusQq) {
+      return
+    }
     if (`${qq}` === excludeQq || `${userData.uid}` === `${uid}` || !userData.tarot_card_state) {
       return
     }
@@ -412,7 +419,8 @@ async function renderExchangeView (e, {
   tarotCardState,
   cacheData,
   keyword = '',
-  viewingOther = false
+  focusQq = '',
+  focusName = ''
 }) {
   let selfList = getCardList(tarotCardState)
   if (selfList.length === 0) {
@@ -437,13 +445,16 @@ async function renderExchangeView (e, {
     uid,
     selfList,
     iconMap,
-    keyword
+    keyword,
+    onlyQq: focusQq
   })
 
   let ownedCount = selfList.filter(card => card.owned).length
   let extraCount = selfList.reduce((sum, card) => sum + Math.max(card.num - 1, 0), 0)
   let rankHint = ''
-  if (users.length > 0) {
+  if (focusQq) {
+    rankHint = keyword ? `卡名「${keyword}」` : ''
+  } else if (users.length > 0) {
     rankHint = keyword
       ? `卡名「${keyword}」 · 本群 ${users.length} 位可匹配 · 最多展示 ${MAX_RANK_USERS} 人`
       : `本群 ${users.length} 位可匹配 · 最多展示 ${MAX_RANK_USERS} 人`
@@ -454,12 +465,11 @@ async function renderExchangeView (e, {
     groupId: e.group_id,
     cardName: keyword,
     rankHint,
-    viewingOther,
+    focusName,
     self: {
       qq: viewQq,
       uid,
       name: viewName,
-      isSelf: !viewingOther,
       owned: ownedCount,
       total: tarotCardState.total_num || CARD_COUNT,
       extraCount,
@@ -525,20 +535,28 @@ export async function TarotCardExchange (e) {
   let targetQq = getAtTargetQq(e)
 
   if (targetQq) {
-    let targetCache = await getGroupTarotCardStates(e.group_id)
-    let targetData = targetCache[targetQq]
+    let groupCache = await getGroupTarotCardStates(e.group_id)
+    let targetData = groupCache[targetQq]
     if (!targetData?.tarot_card_state) {
       e.reply('未找到该群友的「月谕圣牌」记录，请提醒 TA 先在本群发送 #月谕圣牌 或 #圣牌交换。')
       return true
     }
+
+    let selfData = groupCache[String(e.user_id)]
+    if (!selfData?.tarot_card_state) {
+      e.reply('未找到你的「月谕圣牌」记录，请先在本群发送 #月谕圣牌 或 #圣牌交换。')
+      return true
+    }
+
     return await renderExchangeView(e, {
-      viewQq: targetQq,
-      viewName: targetData.name || `QQ ${targetQq}`,
-      uid: targetData.uid,
-      tarotCardState: targetData.tarot_card_state,
-      cacheData: targetCache,
+      viewQq: e.user_id,
+      viewName: getSenderName(e),
+      uid: selfData.uid,
+      tarotCardState: selfData.tarot_card_state,
+      cacheData: groupCache,
       keyword,
-      viewingOther: true
+      focusQq: targetQq,
+      focusName: targetData.name || `QQ ${targetQq}`
     })
   }
 
