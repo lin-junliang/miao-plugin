@@ -106,7 +106,7 @@ const ProfileList = {
     const cfg = await Data.importCfg('cfg')
     // 获取面板数据
     let player = Player.create(e)
-    let servName = e.isNewCharFromMys ? '米游社' : Player.getProfileServName(uid, player.game)
+    let servName = e._lastProfileServName || (e.isNewCharFromMys ? '米游社' : Player.getProfileServName(uid, player.game))
     if (!player.hasProfile) {
       await player.refresh({ profile: true })
     }

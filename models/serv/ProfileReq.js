@@ -91,8 +91,8 @@ export default class ProfileReq extends Base {
       // return this.err(`请求过快，请${cdTime}秒后重试..`)
     }
     await this.setCd(20)
-    // 若3秒后还未响应则返回提示（一次请求只提示一次，避免多服务尝试重复提示）
-    setTimeout(() => {
+    // 若请求超过2秒则返回提示（一次更新只提示一次，避免多服务尝试重复提示）
+    const slowTimer = setTimeout(() => {
       if (self._isReq && !this.e._profileStartReplied) {
         this.e._profileStartReplied = true
         this.e.reply(`开始获取uid:${uid}的数据，可能会需要一定时间~`)
@@ -146,6 +146,8 @@ export default class ProfileReq extends Base {
       logger.error('面板请求错误', e)
       self._isReq = false
       data = {}
+    } finally {
+      clearTimeout(slowTimer)
     }
     data = await serv.response(data, this, player.game)
     // 设置CD
