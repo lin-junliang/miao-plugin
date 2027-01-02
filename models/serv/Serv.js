@@ -207,7 +207,8 @@ const Serv = {
     let game = player.game
     let isGs = game !== 'sr'
     let mys = await MysApi.init(e, 'cookie').catch(() => null)
-    if (!mys?.cookie) {
+    let ck = mys?.ck || mys?.ckInfo?.ck
+    if (!ck) {
       req.emitErr(`UID${player.uid}更新面板失败，可能是面板服务维护中，请稍后重试...`)
       return false
     }
