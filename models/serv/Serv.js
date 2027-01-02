@@ -128,10 +128,14 @@ const Serv = {
     // 自动（0）与喵Api（1）失败后切换候选；2~5 为硬指定，不切换
     let isAuto = idx === '0' || idx === '1'
 
-    // 全部服务近期都失败过：跳过整条链，直接走兜底
+    // 全部服务近期都失败过：有 CK 直接走米游社兜底；未绑定 CK 仍继续尝试完整外部服务链
     if (isAuto && (await redis.get(failKey(game)))) {
-      logger.mark(`[面板] ${uid}：面板服务冷却中，直接走米游社更新面板`)
-      return await Serv.fallbackMys(e, player, req)
+      let ckMys = await Serv.getCkMys(e)
+      if (ckMys) {
+        logger.mark(`[面板] ${uid}：面板服务冷却中，改用米游社更新面板`)
+        return await Serv.fallbackMys(e, player, req, ckMys)
+      }
+      logger.mark(`[面板] ${uid}：面板服务冷却中，未绑定CK，继续尝试外部面板服务`)
     }
 
     let list
@@ -203,13 +207,25 @@ const Serv = {
     }
   },
 
-  // 兜底：用户绑定了 ck 就走米游社更新面板，否则按原维护提示
-  async fallbackMys (e, player, req) {
+  // 初始化带可用 CK 的 MysApi；未绑定 CK 或初始化异常时返回 null（不发起米游社请求）
+  async getCkMys (e) {
+    try {
+      let mys = await MysApi.init(e, 'cookie')
+      if (mys?.ck || mys?.ckInfo?.ck) {
+        return mys
+      }
+    } catch (err) {
+      // 未绑定 CK 或初始化失败均视为无可用 CK
+    }
+    return null
+  },
+
+  // 兜底：绑定了 CK 才走米游社更新面板；否则按维护提示结束，不提示米游社更新指令
+  async fallbackMys (e, player, req, mys = null) {
     let game = player.game
     let isGs = game !== 'sr'
-    let mys = await MysApi.init(e, 'cookie').catch(() => null)
-    let ck = mys?.ck || mys?.ckInfo?.ck
-    if (!ck) {
+    mys = mys || await Serv.getCkMys(e)
+    if (!mys) {
       req.emitErr(`UID${player.uid}更新面板失败，可能是面板服务维护中，请稍后重试...`)
       return false
     }
