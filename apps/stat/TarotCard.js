@@ -7,10 +7,12 @@ import { Cfg, Common, Data } from '#miao'
 import { MysApi } from '#miao.models'
 import { rootPath } from '#miao.path'
 
-const iconCacheDir = path.join(rootPath, 'data', 'tarot-card', 'icons')
-const localIconDir = path.join(rootPath, 'data', 'tarot-card', 'named-icons')
+const tarotTempDir = path.join(rootPath, 'temp', 'tarot-card')
+const iconCacheDir = path.join(tarotTempDir, 'icons')
+const localIconDir = path.join(tarotTempDir, 'named-icons')
 const localIconExts = ['.png', '.jpg', '.jpeg', '.webp']
 const iconDownloads = new Map()
+let iconCacheReady = null
 
 const CARD_COUNT = 22
 const MAX_RANK_USERS = 14
@@ -140,6 +142,17 @@ function buildCardIconMap (selfState, cacheData) {
   return map
 }
 
+async function prepareTarotIconDirs () {
+  if (iconCacheReady) return iconCacheReady
+
+  iconCacheReady = Promise.all([
+    fs.mkdir(iconCacheDir, { recursive: true }),
+    fs.mkdir(localIconDir, { recursive: true })
+  ])
+
+  return iconCacheReady
+}
+
 function getIconCacheFile (url) {
   let ext = '.png'
   try {
@@ -153,6 +166,7 @@ function getIconCacheFile (url) {
 }
 
 async function findLocalCardIcon (name) {
+  await prepareTarotIconDirs()
   let safeName = path.basename(String(name || '')).trim()
   if (!safeName) {
     return ''
@@ -174,6 +188,7 @@ async function ensureLocalIcon (url) {
     return url || ''
   }
 
+  await prepareTarotIconDirs()
   let file = getIconCacheFile(url)
   try {
     let stat = await fs.stat(file)
