@@ -65,7 +65,7 @@
     {{each list lis}}
     {{each lis li idx}}
     <div
-        class="cal-item type-{{li.type}} {{li.idx? `li-idx-${li.idx}`:``}} {{li.elem?'elem-'+li.elem:''}} {{li.width<20 ? 'small-mode':''}} li-col{{idx}}"
+        class="cal-item type-{{li.type}} {{li.bannerClass || ''}} {{li.idx? `li-idx-${li.idx}`:``}} {{li.elem?'elem-'+li.elem:''}} {{li.width<20 ? 'small-mode':''}} li-col{{idx}}"
         style="{{`margin-left:${li.left}%;width:${li.width}%`}}"
         data-id="{{li.id}}"
         data-type="{{li.type}}">
@@ -75,7 +75,8 @@
       <div class="banner" style="background-image:url('{{li.banner}}')"></div>
       {{/if}}
       <div class="info">
-        {{if li.type === "character" && game === 'gs'}}
+        {{if li.hideIcon}}
+        {{else if li.type === "character" && game === 'gs'}}
         <img src="{{_res_path}}{{li.face}}" class="character-img"/>
         {{else if li.icon}}
         <img src="{{li.icon}}" class="cal-icon"/>
@@ -95,29 +96,4 @@
 <div class="now-time">
   <span>当前时间：{{nowTime}}</span>
 </div>
-{{if game === 'gs'}}
-<div class="daily-talent">
-  {{each charTalent talent}}
-  {{each talent.chars char idx}}
-  <div class="card">
-    <div class="banner city-{{talent.cid}}">
-      {{if idx===0}}
-      <div class="title">
-        <div class="icon" style="background-image:url({{_res_path}}{{talent.icon}})"></div>
-        <span>{{talent.city}}·{{talent.abbr}}</span>
-      </div>
-      {{/if}}
-      <div class="line {{idx===0?'first':(idx===talent.chars.length-1?'last':'')}}"></div>
-    </div>
-    <div class="item-icon star{{char.star}}">
-      <div class="img" style="background-image:url({{_res_path}}{{char.face}})"></div>
-      <div class="weekly">
-        <div class="weekly-icon" style="background-image:url({{_res_path}}{{char.weekly}})"></div>
-      </div>
-    </div>
-  </div>
-  {{/each}}
-  {{/each}}
-</div>
-{{/if}}
 {{/block}}

@@ -155,6 +155,9 @@ body {
   background-size: 100% auto;
   background-position: left 40%;
 }
+.cal-list .cal-item.zzz-gacha-key .banner {
+  background-position: left 18%;
+}
 .cal-list .cal-item strong {
   display: block;
   font-weight: normal;
@@ -176,6 +179,9 @@ body {
   bottom: 0;
   left: 0;
   z-index: 10;
+}
+.cal-list .cal-item.type-character .banner {
+  clip-path: inset(0 10px 0 0 round 0 5px 5px 0);
 }
 .cal-list .cal-item.type-normal {
   margin-top: 5px;
@@ -231,16 +237,16 @@ body {
 }
 .cal-list.char-2-1 .type-character.li-idx-2,
 .cal-list.char-3-1 .type-character.li-idx-2 {
-  margin-top: -82px;
+  margin-top: -81px;
 }
 .cal-list.char-3-2 .type-character.li-idx-3 {
-  margin-top: -82px;
+  margin-top: -81px;
 }
 .cal-list.char-4-2 .type-character.li-idx-3 {
-  margin-top: -166px;
+  margin-top: -167px;
 }
 .cal-list .type-weapon.li-idx-2 {
-  margin-top: -82px;
+  margin-top: -81px;
 }
 .calendar .now-line {
   position: absolute;

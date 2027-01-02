@@ -10,11 +10,172 @@ const ignoreIds = [
   242, // 防沉迷系统公告
   307, // 米游社《绝区零》专属工具一览
   532, // 已知问题及游戏优化说明
+  1134, // 谨防诈骗提醒
+  1245, // PC端视觉体验升级FAQ
 ]
 
-const ignoreReg = /(测试1|测试2|养成指南|签到福利|绘画征集|活动日历|新品情报|更新说明|预约活动|云·绝区零|新剧情|问题修复|已知问题|攻略征集|丽都殊荣|商城)/
+const ignoreReg = /(测试1|测试2|养成指南|签到福利|绘画征集|活动日历|新品情报|更新说明|预约活动|云·绝区零|新剧情|问题修复|已知问题|攻略征集|丽都殊荣|商城|问题说明|处理方案|FAQ|战绩更新|谨防诈骗|视觉体验)/
 
 const testReg = /(活动时间|活动说明|调频|测试开启|开放时间|开启时间|折扣时间|上架时间)/
+
+const ZZZ_DATE_RE = String.raw`\d{4}[/-]\d{1,2}[/-]\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?`
+const ZZZ_TIME_FORMAT = 'YYYY-MM-DD HH:mm:ss'
+
+const stripZzzHtml = (content = '') => String(content)
+  .replace(/<[^>]+>/g, ' ')
+  .replace(/&nbsp;/g, ' ')
+  .replace(/&amp;/g, '&')
+  .replace(/\s+/g, ' ')
+  .trim()
+
+const parseZzzDate = (text) => moment(String(text || '').replace(/\//g, '-').trim(), [ZZZ_TIME_FORMAT, 'YYYY-MM-DD HH:mm'])
+
+function extractZzzDateRanges(content) {
+  const text = stripZzzHtml(content)
+  const rangeReg = new RegExp(`(${ZZZ_DATE_RE})[^\\d~]{0,40}?~[^\\d]{0,40}?(${ZZZ_DATE_RE})`, 'g')
+  const ranges = []
+  let match
+  while ((match = rangeReg.exec(text))) {
+    const start = parseZzzDate(match[1])
+    const end = parseZzzDate(match[2])
+    if (start.isValid() && end.isValid()) {
+      ranges.push([start.format(ZZZ_TIME_FORMAT), end.format(ZZZ_TIME_FORMAT)])
+    }
+  }
+  return ranges
+}
+
+function extractZzzRelativeRange(content, versionTime = {}) {
+  const text = stripZzzHtml(content)
+  const match = new RegExp(`(\\d\\.\\d)版本更新后[^\\d~]{0,80}?~[^\\d]{0,40}?(${ZZZ_DATE_RE})`).exec(text)
+  if (!match || !versionTime[match[1]]) return null
+  const end = parseZzzDate(match[2])
+  return end.isValid() ? [versionTime[match[1]], end.format(ZZZ_TIME_FORMAT)] : null
+}
+
+function getZzzTimeRange(content, versionTime = {}) {
+  const ranges = extractZzzDateRanges(content)
+  if (ranges.length) {
+    const starts = ranges.map(item => moment(item[0]))
+    const ends = ranges.map(item => moment(item[1]))
+    return [
+      moment.min(...starts).format(ZZZ_TIME_FORMAT),
+      moment.max(...ends).format(ZZZ_TIME_FORMAT)
+    ]
+  }
+  return extractZzzRelativeRange(content, versionTime)
+}
+
+function buildZzzVersionTime(detailData) {
+  const versionTime = { 1.1: '2024-08-14 11:00:00' }
+  const announcements = [
+    ...(detailData?.data?.list || []),
+    ...(detailData?.data?.pic_list || [])
+  ]
+  lodash.forEach(announcements, (ds) => {
+    const title = stripZzzHtml(ds.title)
+    const subtitle = stripZzzHtml(ds.subtitle)
+    const text = stripZzzHtml(ds.content)
+    const versionMatch = /(\d\.\d)版本更新(?:概览|说明)/.exec(subtitle) ||
+      /(\d\.\d)版本(?:「[^」]*」)?更新公告/.exec(title)
+    const startMatch = new RegExp(`更新开始时间\\D*(${ZZZ_DATE_RE})`).exec(text)
+    if (versionMatch && startMatch) {
+      const start = parseZzzDate(startMatch[1])
+      if (start.isValid()) {
+        versionTime[versionMatch[1]] = start.add(5, 'hours').format(ZZZ_TIME_FORMAT)
+      }
+    }
+  })
+  return versionTime
+}
+
+function parseZzzGachaSegments(html, versionTime = {}) {
+  if (!html) return []
+  const marked = String(html)
+    .replace(/<img[^>]+src=["']([^"']+)["'][^>]*>/gi, '\n$1\n')
+    .replace(/<\/(?:p|div|h\d|li|tr)>/gi, '\n')
+    .replace(/<br\s*\/?>/gi, '\n')
+  const lines = marked
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .split(/\n+/)
+    .map(line => line.trim())
+    .filter(Boolean)
+
+  const globalRange = getZzzTimeRange(html, versionTime)
+  const segments = []
+  let current = null
+
+  lodash.forEach(lines, (line) => {
+    const titleMatch = /「([^」]+)」调频/.exec(line)
+    if (titleMatch) {
+      if (current?.pool && current?.banner) segments.push(current)
+      current = { pool: titleMatch[1] }
+      return
+    }
+    if (!current) return
+
+    const imgMatch = line.match(/^https?:\/\/\S+\.(?:jpg|jpeg|png|webp)(?:[?#]\S*)?/i)
+    if (imgMatch && !current.banner) current.banner = imgMatch[0]
+
+    const range = getZzzTimeRange(line, versionTime)
+    if (range && !current.start) [current.start, current.end] = range
+
+    const itemMatch = /限定S级(代理人|音擎)\s*\[([^(\s\]]+)/.exec(line)
+    if (itemMatch) {
+      current.kind = itemMatch[1] === '代理人' ? 'character' : 'weapon'
+      current.name = itemMatch[2]
+    }
+  })
+  if (current?.pool && current?.banner) segments.push(current)
+
+  return segments
+    .map((segment) => {
+      if (!segment.start && globalRange) {
+        [segment.start, segment.end] = globalRange
+      }
+      return segment
+    })
+    .filter(segment => segment.name && segment.banner && segment.start && segment.end)
+}
+
+// 一期频段 = 一条日历项，图片沿用公告自带的双人合成 key 图（与原神/星铁一样一张卡池一张图）
+function buildZzzGachaPeriodMap(detailData, versionTime) {
+  const periodMap = {}
+  const announcements = [
+    ...(detailData?.data?.list || []),
+    ...(detailData?.data?.pic_list || [])
+  ]
+  lodash.forEach(announcements, (ds) => {
+    const title = stripZzzHtml(ds.title)
+    if (!/(调频|限时频段)/.test(title)) return
+    const segments = parseZzzGachaSegments(ds.content, versionTime)
+    if (!segments.length) return
+    let range = getZzzTimeRange(ds.content, versionTime)
+    if (!range) {
+      const starts = segments.map(item => moment(item.start))
+      const ends = segments.map(item => moment(item.end))
+      range = [
+        moment.min(...starts).format(ZZZ_TIME_FORMAT),
+        moment.max(...ends).format(ZZZ_TIME_FORMAT)
+      ]
+    }
+    periodMap[ds.ann_id] = {
+      start: range[0],
+      end: range[1],
+      banner: ds.img || ds.banner || segments[0].banner,
+      pools: segments.map(item => ({
+        pool: item.pool,
+        name: item.name,
+        kind: item.kind,
+        start: item.start,
+        end: item.end
+      }))
+    }
+  })
+  return periodMap
+}
 
 let CalZZZ = {
   async reqCalData() {
@@ -24,6 +185,7 @@ let CalZZZ = {
     let listData = await request.json()
 
     let timeMap
+    let versionTime = {}
     let timeMapCache = await redis.get('miao:calendarZZZ:detail')
     let gachaImgs
     let gachaImgsCache = await redis.get('miao:calendarZZZ:gachaImgs')
@@ -38,10 +200,8 @@ let CalZZZ = {
       let request2 = await fetch(detailApi)
       let detailData = await request2.json()
       timeMap = {}
+      versionTime = buildZzzVersionTime(detailData)
       if (detailData && detailData.data && detailData.data.list) {
-        let versionTime = {
-          1.1: '2024-08-14 11:00:00'
-        }
         lodash.forEach(detailData.data.list, (ds) => {
           ds.title = ds.title.replace(/(<|&lt;)[\w "%:;=\-\\/\\(\\),\\.]+(>|&gt;)/g, '')
           ds.title = ds.title.replace(/(&amp;)/g, '&')
@@ -158,16 +318,13 @@ let CalZZZ = {
           } else if (/预下载/.test(content)) {
             //logger.info(`${annId},${title}检测到 预下载`)
             timeRet = /([0-9\\/\\: ~]){9,}/.exec(content)
+            if (!timeRet?.[0]) return true
             annTime = timeRet[0].split('~')
             annTime[0]=moment(annTime[0]).subtract(5, 'days').format('YYYY-MM-DD HH:mm:ss')
-          } else if (/调频/.test(content)) {
-            //logger.info(`${annId},${title}检测到 调频`)
-            timeRet = /(?:活动时间限定)(?:.*?)((?:[0-9\\/\\: ~]){9,})/.exec(content)
-            annTime = timeRet[1].split('~')
-          } else if (/卓越搭档/.test(content)) {
-            //logger.info(`${annId},${title}检测到 卓越搭档`)
-            timeRet = /(?:活动时间限定)(?:.*?)((?:[0-9\\/\\: ~]){9,})/.exec(content)
-            annTime = timeRet[1].split('~')
+          } else if (/调频|卓越搭档/.test(content)) {
+            //logger.info(`${annId},${title}检测到 调频/卓越搭档`)
+            annTime = getZzzTimeRange(content, versionTime) || []
+            if (!annTime.length) return true
           } else if (timeRet && timeRet[1]) {
             //logger.info(`${annId},${title}检测到 活动时间`)
             //logger.info(`${timeRet[1]}`)
@@ -194,9 +351,11 @@ let CalZZZ = {
     let detailApi =`https://announcement-static.mihoyo.com/common/nap_cn/announcement/api/getAnnContent?game=nap&game_biz=nap_cn&lang=zh-cn&bundle_id=nap_cn&platform=pc&region=prod_gf_cn&level=70&channel_id=1`
     let request2 = await fetch(detailApi)
     let detailData = await request2.json()
+    versionTime = buildZzzVersionTime(detailData)
+    let gachaPeriodMap = buildZzzGachaPeriodMap(detailData, versionTime)
     //
     //
-    return { listData, detailData, timeMap, gachaImgs }
+    return { listData, detailData, timeMap, versionTime, gachaPeriodMap, gachaImgs }
   },
 
   // 深渊日历信息
@@ -261,9 +420,9 @@ let CalZZZ = {
     let type = ds.abyssType ? ds.abyssType : 'activity'
     let id = ds.ann_id
     let title = ds.title
-    let banner = ds.banner
-    let extra = { sort: 5 }
-    let detail = timeMap[id] || {}
+    let banner = ds.banner || ds.img
+    let extra = { sort: 5, order: 0 }
+    let detail = ds.zzzPeriod !== undefined ? {} : (timeMap[id] || {})
     //也就是说，这里的detail是从timeMap里边来的
     //试试输出title，看看里面有什么
     //logger.info(`getList输出:${ds.subtitle}`)
@@ -282,27 +441,34 @@ let CalZZZ = {
     if (!title || ignoreIds.includes(id) || ignoreReg.test(title)) {
       return true
     }
-    if (/(喧哗奏鸣)/.test(title)) {
+    if (ds.zzzPeriod !== undefined) {
+      // 一期频段一条，双人合成 key 图，保持普通活动条布局，不套原神角色泳道。
+      extra.sort = 1
+      extra.order = ds.zzzPeriod
+      extra.bannerClass = 'zzz-gacha-key'
+      extra.hideIcon = true
+    } else if (/(喧哗奏鸣)/.test(title)) {
       type = 'weapon'
       extra.sort = 2
-      banner = gachaImgs.shift()
+      banner = banner || gachaImgs.shift()
     }else if (/灿烂和声/.test(title)) {
         type = 'weapon2'
         extra.sort = 3
-        banner = gachaImgs.shift()
-    } else if (/调频/.test(title)) {
-      //从角色池排除武器池
+        banner = banner || gachaImgs.shift()
+    } else if (/(调频|限时频段)/.test(title)) {
+      // 现网频段公告会把角色/音擎合并在同一条中，先按高优先级普通卡片展示，
+      // 不套用原神单卡池的 character 泳道，避免多条合并公告重叠。
       if (/(喧哗奏鸣|灿烂和声)/.test(title)) {
         return
       }
-      type = 'character'
       extra.sort = 1
-      banner = gachaImgs.shift()
+      extra.bannerClass = 'zzz-gacha-key'
+      banner = banner || gachaImgs.shift()
     } else if (/卓越搭档/.test(title)) {
       //邦布池
       type = 'bangboo'
       extra.sort = 4
-      banner = gachaImgs.shift()
+      banner = banner || gachaImgs.shift()
     } else if (/丽都城募/.test(title)) {
       type = 'pass'
     }
@@ -318,6 +484,12 @@ let CalZZZ = {
 
     let left = sRange / totalRange * 100
     let width = eRange / totalRange * 100 - left
+
+    // 卡池期不按时间比例压缩，固定整行显示，保证双人合成 key 图能完整露出两个角色；时间由文案表达
+    if (ds.zzzPeriod !== undefined) {
+      left = 0
+      width = 100
+    }
 
     let label = ''
     if (eDate - sDate > 365 * 24 * 3600 * 1000) {
@@ -338,6 +510,9 @@ let CalZZZ = {
     } else {
       label = sDate.format('MM-DD HH:mm') + ' ~ ' + eDate.format('MM-DD HH:mm')
     }
+    if (ds.zzzPeriod !== undefined) {
+      label = sDate.format('MM-DD HH:mm') + ' ~ ' + eDate.format('MM-DD HH:mm')
+    }
     if (sDate <= endTime && eDate >= startTime) {
       target.push({
         ...extra,
@@ -351,6 +526,7 @@ let CalZZZ = {
         width,
         label,
         duration: eTime - sTime,
+        startTs: sDate.valueOf(),
         start: sDate.format('MM-DD HH:mm'),
         end: eDate.format('MM-DD HH:mm')
       })
@@ -361,17 +537,57 @@ let CalZZZ = {
     moment.locale('zh-cn')
     let now = moment()
 
-    let { listData, detailData, timeMap, gachaImgs } = await CalZZZ.reqCalData()
+    let { listData, timeMap, gachaPeriodMap = {}, gachaImgs } = await CalZZZ.reqCalData()
     let dateList = Calendar.getDateList()
+
+    // 频段按开始时间排序：上期结束时间若越过下期开始时间，则截到衔接点，避免上下半重叠
+    let periodList = lodash.sortBy(
+      lodash.map(gachaPeriodMap, (period, annId) => Object.assign(period, { annId: Number(annId) })),
+      ['start']
+    )
+    lodash.forEach(periodList, (period, index) => {
+      period.order = index
+      const next = periodList[index + 1]
+      if (next && moment(next.start).isBefore(moment(period.end))) {
+        period.end = next.start
+      }
+    })
 
     let resultList = []
     let abyss = []
+    const processedAnnIds = new Set()
 
-    //下面一行的原代码lodash.forEach(listData.data.list[0].list, (ds) => CalZZZ.getList(ds, resultList, { ...dateList, now, timeMap, gachaImgs }))
-    lodash.forEach(listData.data.list[1].list, (ds) => CalZZZ.getList(ds, resultList, { ...dateList, now, timeMap, gachaImgs }))
-    lodash.forEach(listData.data.list[0].list, (ds) => CalZZZ.getList(ds, resultList, { ...dateList, now, timeMap, gachaImgs }))
-    //这行代码将会影响getList获取游戏公告还是活动公告
-    //lodash.forEach(listData.data.pic_list[0].type_list[0].list, (ds) => CalZZZ.getList(ds, resultList, { ...dateList, now, timeMap, gachaImgs }))
+    const pushAnnouncement = (ds) => {
+      if (!ds?.ann_id || processedAnnIds.has(ds.ann_id)) return
+      processedAnnIds.add(ds.ann_id)
+
+      const period = gachaPeriodMap[ds.ann_id]
+      if (period) {
+        CalZZZ.getList({
+          ...ds,
+          banner: period.banner,
+          start_time: period.start,
+          end_time: period.end,
+          zzzPeriod: period.order
+        }, resultList, { ...dateList, now, timeMap, gachaImgs })
+        return
+      }
+
+      CalZZZ.getList(ds, resultList, { ...dateList, now, timeMap, gachaImgs })
+    }
+
+    const parseAnnList = (annList) => {
+      lodash.forEach(annList, pushAnnouncement)
+    }
+
+    // 普通公告/活动列表，保持原有活动页优先顺序
+    parseAnnList(listData.data.list?.[1]?.list)
+    parseAnnList(listData.data.list?.[0]?.list)
+
+    // 版本频段、重点活动等图文公告在 pic_list 中
+    lodash.forEach(listData.data.pic_list, (picTab) => {
+      lodash.forEach(picTab?.type_list, (typeTab) => parseAnnList(typeTab?.list))
+    })
 
     let versionStartTime
     lodash.forEach(listData.data.list[0].list, (ds) => {
@@ -390,7 +606,7 @@ let CalZZZ = {
       }, abyss, { ...dateList, now })
     })
 
-    resultList = lodash.sortBy(resultList, ['sort', 'start', 'duration'])
+    resultList = lodash.sortBy(resultList, ['sort', 'startTs', 'order', 'duration'])
 
     let charCount = 0
     let charOld = 0
